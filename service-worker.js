@@ -1,5 +1,5 @@
-const CACHE_VERSION = 'projeto-leve-v97-variacao-historico';
-const RUNTIME_CACHE = 'projeto-leve-runtime-v97-variacao-historico';
+const CACHE_VERSION = 'projeto-leve-v98-ritmo-14d';
+const RUNTIME_CACHE = 'projeto-leve-runtime-v98-ritmo-14d';
 const APP_SHELL = [
   './',
   './index.html',

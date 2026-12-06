@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Projeto Leve">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <link rel="manifest" href="./manifest.json?v=79-ritmo14-medicamento">
+    <link rel="manifest" href="./manifest.json?v=78-metas-auto">
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192-v70.png">
     <link rel="apple-touch-icon" href="./icons/icon-192-v70.png">
     <script>
@@ -1626,7 +1626,7 @@ body[data-painel-view="dashboard"] #page-title,body[data-painel-view="dashboard"
                         <div class="pl68-kicker label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6l6 6 4-4 8 10M15 18h6v-6"/></svg>Pelo ritmo</div>
                         <div class="value" id="dash-previsao">—</div>
                         <div class="pl68-rate" id="dash-media-dia">—</div>
-                        <button class="pl68-explain" type="button" onclick="abrirExplicacaoPainelV68('ritmo')">Desde o início do ciclo <span aria-hidden="true">›</span></button>
+                        <button class="pl68-explain" type="button" onclick="abrirExplicacaoPainelV68('ritmo')">Últimas 2 semanas <span aria-hidden="true">›</span></button>
                     </div>
                 </div>
                 <div class="pl68-insight neutral" id="painel-diferenca-v68" role="status">As previsões aparecerão com os dados do ciclo.</div>
@@ -20957,7 +20957,7 @@ function inicializarPainelV68(){
 window.addEventListener('load',inicializarPainelV68);
 
 
-/* V69 — ritmo do Painel calculado pela janela recente de 14 dias do ciclo selecionado. */
+/* V69 — o Ritmo do Painel usa a média de todo o ciclo atualmente selecionado. */
 function dadosRitmoUltimos7DiasPainelV69() {
     const ciclo = typeof obterCicloAtivoV48 === 'function' ? obterCicloAtivoV48() : null;
     const hoje = hojeISO();
@@ -20981,20 +20981,14 @@ function dadosRitmoUltimos7DiasPainelV69() {
     }
 
     const pontos = [...porData.values()].sort((a, b) => a.data.localeCompare(b.data));
-    if (pontos.length < 2) return { ritmo: NaN, pontos, inicio, fim, hoje: fim, dias: 0, ciclo, motivo: 'poucos-registros' };
-
-    // A referência do ritmo é a pesagem mais recente do ciclo. Para a base,
-    // procura a pesagem mais próxima que seja anterior ou igual a 14 dias antes.
+    if (pontos.length < 2) return { ritmo: NaN, pontos, inicio, fim, hoje: fim, dias: 0, ciclo };
+    const primeiro = pontos[0];
     const ultimo = pontos[pontos.length - 1];
-    const dataLimite = addDiasISO(ultimo.data, -14);
-    const primeiro = [...pontos].reverse().find(p => p.data <= dataLimite);
-    if (!primeiro) return { ritmo: NaN, pontos, ultimo, inicio, fim, hoje: fim, dias: 0, ciclo, motivo: 'sem-base-14-dias', dataLimite };
-
     const dias = diffDays(ultimo.data, primeiro.data);
-    if (dias <= 0) return { ritmo: NaN, pontos, primeiro, ultimo, inicio, fim, hoje: fim, dias: 0, ciclo, motivo: 'intervalo-invalido', dataLimite };
+    if (dias <= 0) return { ritmo: NaN, pontos, primeiro, ultimo, inicio, fim, hoje: fim, dias: 0, ciclo };
     return {
         ritmo: (ultimo.peso - primeiro.peso) / dias,
-        pontos, primeiro, ultimo, inicio, fim, hoje: fim, dias, ciclo, dataLimite
+        pontos, primeiro, ultimo, inicio, fim, hoje: fim, dias, ciclo
     };
 }
 
@@ -21017,9 +21011,9 @@ renderExplicacaoPainelV68 = function() {
     const intervalo = resumo.dias || 0;
     const periodo = resumo.primeiro && resumo.ultimo
         ? formatDateBR(resumo.primeiro.data) + ' a ' + formatDateBR(resumo.ultimo.data)
-        : (resumo.dataLimite ? 'Sem pesagem-base até ' + formatDateBR(resumo.dataLimite) : 'Aguardando duas pesagens com intervalo suficiente');
+        : formatDateBR(resumo.inicio) + ' a ' + formatDateBR(resumo.fim || resumo.hoje);
     const nomeCiclo = resumo.ciclo?.nome || 'Ciclo atual';
-    out.innerHTML = '<h4>Pela meta do ciclo</h4><dl><dt>Ciclo analisado</dt><dd>' + escapeHtml(nomeCiclo) + '</dd><dt>Início do ciclo</dt><dd>' + formatDateBR(resumo.inicio) + '</dd><dt>Peso inicial</dt><dd>' + formatBR(cfg.pesoInicial) + ' kg</dd><dt>Meta final</dt><dd>' + formatBR(cfg.pesoMeta) + ' kg</dd><dt>Meta diária</dt><dd>' + textoRitmoPainelV68(numeroValido(cfg.metaKgPorDia)) + '</dd></dl><p>A data planejada usa o percurso completo desde o início do ciclo. Novas pesagens não mudam esse plano.</p><h4>Pelo ritmo observado</h4><dl><dt>Período usado</dt><dd>' + periodo + '</dd><dt>Pesagem-base</dt><dd>' + (resumo.primeiro ? formatBR(resumo.primeiro.peso) + ' kg' : '--') + '</dd><dt>Última pesagem do ciclo</dt><dd>' + (resumo.ultimo ? formatBR(resumo.ultimo.peso) + ' kg' : '--') + '</dd><dt>Intervalo real</dt><dd>' + intervalo + ' dia' + (intervalo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(ritmo) + '</dd><dt>Última pesagem geral</dt><dd>' + (ref.registrado ? formatDateBR(ref.data) : 'Sem registro') + '</dd></dl><p>O ritmo/dia usa a última pesagem do ciclo e a pesagem anterior mais próxima da data de 14 dias antes. Se não houver registro exatamente nessa data, vale o registro anterior mais próximo. A média é calculada pela diferença de peso dividida pelos dias reais entre as duas pesagens.</p><p>A previsão parte da última pesagem registrada e projeta esse ritmo até a meta.</p>';
+    out.innerHTML = '<h4>Pela meta do ciclo</h4><dl><dt>Ciclo analisado</dt><dd>' + escapeHtml(nomeCiclo) + '</dd><dt>Início do ciclo</dt><dd>' + formatDateBR(resumo.inicio) + '</dd><dt>Peso inicial</dt><dd>' + formatBR(cfg.pesoInicial) + ' kg</dd><dt>Meta final</dt><dd>' + formatBR(cfg.pesoMeta) + ' kg</dd><dt>Meta diária</dt><dd>' + textoRitmoPainelV68(numeroValido(cfg.metaKgPorDia)) + '</dd></dl><p>A data planejada usa o percurso completo desde o início do ciclo. Novas pesagens não mudam esse plano.</p><h4>Pelo ritmo observado</h4><dl><dt>Período usado</dt><dd>' + periodo + '</dd><dt>Pontos de peso usados</dt><dd>' + resumo.pontos.length + '</dd><dt>Intervalo real</dt><dd>' + intervalo + ' dia' + (intervalo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(ritmo) + '</dd><dt>Última pesagem</dt><dd>' + (ref.registrado ? formatDateBR(ref.data) : 'Sem registro') + '</dd></dl><p>O ritmo/dia considera as duas últimas semanas: é a variação entre a última pesagem válida e a pesagem de 14 dias antes (ou a mais próxima anterior a essa data), dividida pelo número real de dias entre elas. Se o ciclo ainda tiver menos de 2 semanas, parte do início do ciclo. Se houver mais de uma pesagem no mesmo dia, vale a última.</p><p>A previsão parte da última pesagem registrada e projeta esse ritmo até a meta.</p>';
 };
 
 // Campos pessoais adicionais persistem dentro de config e também entram normalmente nos backups.
@@ -23374,9 +23368,9 @@ function instalarArrasteDivisorComparacaoV88() {
 
 instalarArrasteDivisorComparacaoV88();
 
-/* V89 — o Ritmo e a previsão "Pelo ritmo" usam todo o ciclo selecionado.
-   A média diária é a diferença entre o peso inicial do ciclo e a última
-   pesagem válida, dividida pelo número real de dias transcorridos. */
+/* V89/V98 — o Ritmo e a previsão "Pelo ritmo" usam as 2 últimas semanas do ciclo selecionado.
+   A média diária é a diferença entre a última pesagem e a de 14 dias antes (ou a mais
+   próxima anterior), dividida pelo número real de dias entre elas. */
 const PL_SCHEMA_VERSION_V89 = 89;
 
 function dadosRitmoCicloAtualPainelV89() {
@@ -23408,8 +23402,17 @@ function dadosRitmoCicloAtualPainelV89() {
     if (pontos.length < 2) {
         return { ritmo: NaN, pontos, inicio, hoje: fim, fim, dias: 0, ciclo };
     }
-    const primeiro = pontos[0];
+    // V98 — o ritmo usa as DUAS ÚLTIMAS SEMANAS, não o ciclo inteiro.
+    // Ponto final: última pesagem válida do ciclo. Ponto inicial: a pesagem exatamente
+    // 14 dias antes; se não existir, a mais próxima ANTERIOR a essa data. Se o ciclo
+    // ainda não tem 14 dias (nenhum ponto nessa condição), usa o início do ciclo.
     const ultimo = pontos[pontos.length - 1];
+    const limite = addDiasISO(ultimo.data, -14);
+    let primeiro = null;
+    for (const ponto of pontos) {
+        if (ponto.data <= limite) primeiro = ponto; else break;
+    }
+    if (!primeiro) primeiro = pontos[0];
     const dias = diffDays(ultimo.data, primeiro.data);
     if (dias <= 0) {
         return { ritmo: NaN, pontos, primeiro, ultimo, inicio, hoje: fim, fim, dias: 0, ciclo };
@@ -23444,12 +23447,12 @@ renderExplicacaoPainelV68 = function() {
         : formatDateBR(resumo.inicio) + ' a ' + formatDateBR(resumo.fim || resumo.hoje);
     const inicio = resumo.inicio || cfg.dataInicial;
     const nomeCiclo = resumo.ciclo?.nome || 'Ciclo atual';
-    out.innerHTML = '<h4>Pela meta do ciclo</h4><dl><dt>Ciclo analisado</dt><dd>' + escapeHtml(nomeCiclo) + '</dd><dt>Início do ciclo</dt><dd>' + formatDateBR(inicio) + '</dd><dt>Peso inicial</dt><dd>' + formatBR(cfg.pesoInicial) + ' kg</dd><dt>Meta final</dt><dd>' + formatBR(cfg.pesoMeta) + ' kg</dd><dt>Meta diária</dt><dd>' + textoRitmoPainelV68(numeroValido(cfg.metaKgPorDia)) + '</dd></dl><p>A data planejada usa o percurso completo desde o início do ciclo. Novas pesagens não mudam esse plano.</p><h4>Pelo ritmo observado</h4><dl><dt>Período usado</dt><dd>' + periodo + '</dd><dt>Pesagens do ciclo</dt><dd>' + resumo.pontos.length + '</dd><dt>Intervalo real</dt><dd>' + intervalo + ' dia' + (intervalo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(ritmo) + '</dd><dt>Última pesagem</dt><dd>' + (ref.registrado ? formatDateBR(ref.data) : 'Sem registro') + '</dd></dl><p>O ritmo/dia é a variação entre o peso inicial do ciclo e a última pesagem válida, dividida pelo número real de dias desde o início do ciclo. Se houver mais de uma pesagem no mesmo dia, vale a última.</p><p>A previsão parte da última pesagem registrada e projeta esse ritmo até a meta.</p>';
+    out.innerHTML = '<h4>Pela meta do ciclo</h4><dl><dt>Ciclo analisado</dt><dd>' + escapeHtml(nomeCiclo) + '</dd><dt>Início do ciclo</dt><dd>' + formatDateBR(inicio) + '</dd><dt>Peso inicial</dt><dd>' + formatBR(cfg.pesoInicial) + ' kg</dd><dt>Meta final</dt><dd>' + formatBR(cfg.pesoMeta) + ' kg</dd><dt>Meta diária</dt><dd>' + textoRitmoPainelV68(numeroValido(cfg.metaKgPorDia)) + '</dd></dl><p>A data planejada usa o percurso completo desde o início do ciclo. Novas pesagens não mudam esse plano.</p><h4>Pelo ritmo observado</h4><dl><dt>Período usado</dt><dd>' + periodo + '</dd><dt>Pesagens do ciclo</dt><dd>' + resumo.pontos.length + '</dd><dt>Intervalo real</dt><dd>' + intervalo + ' dia' + (intervalo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(ritmo) + '</dd><dt>Última pesagem</dt><dd>' + (ref.registrado ? formatDateBR(ref.data) : 'Sem registro') + '</dd></dl><p>O ritmo/dia considera as duas últimas semanas: é a variação entre a última pesagem válida e a pesagem de 14 dias antes (ou a mais próxima anterior a essa data), dividida pelo número real de dias entre elas. Se o ciclo ainda tiver menos de 2 semanas, parte do início do ciclo. Se houver mais de uma pesagem no mesmo dia, vale a última.</p><p>A previsão parte da última pesagem registrada e projeta esse ritmo até a meta.</p>';
 };
 
 function atualizarRotuloRitmoCicloV89() {
     const botao = document.querySelector('.pl68-forecast.pl68-actual .pl68-explain');
-    if (botao) botao.innerHTML = 'Desde o início do ciclo <span aria-hidden="true">›</span>';
+    if (botao) botao.innerHTML = 'Últimas 2 semanas <span aria-hidden="true">›</span>';
 }
 const renderPainelAntesV89 = renderPainelV68;
 renderPainelV68 = function(...args) {
@@ -23907,8 +23910,8 @@ renderCadastroMedicamentosV67 = function(...args) {
 Object.assign(window, { novoTipoV97, editarTipoV97, cancelarCadastroTipoV97, salvarCadastroTipoV97, excluirTipoV97 });
 
 
-/* V97 — Histórico de Remédio: diferença de peso abaixo do peso, comparando com o lançamento
-   anterior do mesmo remédio (pelo nome). Verde = perdeu, vermelho = ganhou. */
+/* V97 — Histórico de Remédio: diferença de peso abaixo do peso, comparando com o último lançamento
+   de data anterior (V98: qualquer remédio, não só o mesmo). Verde = perdeu, vermelho = ganhou. */
 const renderRemediosAntesDeltaV97 = renderRemedios;
 renderRemedios = function(...args) {
     const r = renderRemediosAntesDeltaV97(...args);
@@ -23918,22 +23921,11 @@ renderRemedios = function(...args) {
     if (linhas.length === ordem.length) {
         linhas.forEach((tr, i) => {
             const atual = ordem[i], cel = tr.querySelector('.medicine-col-weight');
-            if (!atual || !cel) return;
-            // Remove qualquer cálculo antigo antes de recalcular, evitando que
-            // uma comparação global ou um render anterior deixe um valor incorreto.
-            cel.querySelectorAll('.medicine-weight-delta-v97').forEach(el => el.remove());
-            // A variação do peso compara com o lançamento imediatamente anterior
-            // no histórico geral, independentemente do medicamento utilizado.
-            const ordemAtual = Number(atual.ordemCadastro) || 0;
-            const dataAtual = String(atual.data || '');
-            const anterior = ordem.slice(i + 1).find(x => {
-                if (numeroValido(x.peso) === null) return false;
-                const dataAnterior = String(x.data || '');
-                return dataAnterior < dataAtual ||
-                    (dataAnterior === dataAtual && (Number(x.ordemCadastro) || 0) < ordemAtual);
-            });
+            if (!atual || !cel || cel.querySelector('.medicine-weight-delta-v97')) return;
+            // V98 — compara com o último registro de data anterior, de qualquer remédio.
+            const anterior = ordem.slice(i + 1).find(x => String(x.data || '') < String(atual.data || '') && numeroValido(x.peso) !== null);
+            const cmp = comparacaoV21(numeroValido(atual.peso), numeroValido(anterior?.peso), ' kg', (a, b, delta) => delta < 0);
             if (!anterior) return;
-            const cmp = comparacaoV21(numeroValido(atual.peso), numeroValido(anterior.peso), ' kg', (a, b, delta) => delta < 0);
             const texto = cmp.texto.replace('vs anterior', '').replace(/\s*kg\s*/gi, '').trim();
             cel.insertAdjacentHTML('beforeend', '<div class="small medicine-weight-delta-v97 ' + cmp.classe + '" style="font-size:10px;white-space:nowrap">' + escapeHtml(texto) + '</div>');
         });
