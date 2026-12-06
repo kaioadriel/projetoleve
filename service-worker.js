@@ -1,5 +1,5 @@
-const CACHE_VERSION = 'projeto-leve-v96-calfix-seguro';
-const RUNTIME_CACHE = 'projeto-leve-runtime-v96-calfix-seguro';
+const CACHE_VERSION = 'projeto-leve-v97-variacao-historico';
+const RUNTIME_CACHE = 'projeto-leve-runtime-v97-variacao-historico';
 const APP_SHELL = [
   './',
   './index.html',
