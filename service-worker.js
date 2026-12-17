@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'projeto-leve-v100-firestore-central';
+const CACHE_VERSION = 'projeto-leve-v101-firestore-backupfix';
 const RUNTIME_CACHE = 'projeto-leve-runtime-v100-firestore-central';
 const APP_SHELL = [
   './',

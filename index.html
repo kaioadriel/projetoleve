@@ -2847,8 +2847,13 @@ async function checksumFoto(blob) {
 }
 
 async function dadosFotoBackup(usuario, referencia) {
-    const foto = await obterFotoDoCacheLocal(usuario, referencia.fotoDocId);
-    if (!foto?.blob) throw new Error('A foto "' + (referencia.fotoNome || referencia.fotoDocId) + '" não foi encontrada no aparelho. Nenhuma cópia externa será apagada. Restaure essa foto de um backup anterior.');
+    // Primeiro consulta o cache. A camada V98 de obterFotoDoCacheLocal
+    // tenta recuperar automaticamente a imagem do Firestore quando necessário.
+    let foto = await obterFotoDoCacheLocal(usuario, referencia.fotoDocId);
+    if (!foto?.blob && navigator.onLine !== false && typeof baixarFotoFirestoreV98 === 'function') {
+        foto = await baixarFotoFirestoreV98(usuario, referencia.fotoDocId) || foto;
+    }
+    if (!foto?.blob) return null;
     const chave = usuario + ':' + referencia.fotoDocId + ':' + foto.atualizadoEm;
     let checksum = checksumsFotos.get(chave);
     if (!checksum) { checksum = await checksumFoto(foto.blob); checksumsFotos.set(chave, checksum); }
@@ -2862,8 +2867,8 @@ async function dadosFotoBackup(usuario, referencia) {
 }
 
 async function prepararDadosBackupV99(dados, usuario) {
-    // O backup não deve falhar por referências antigas cujo arquivo local já não existe.
-    // Removemos apenas essas referências da cópia exportada, sem alterar appData.
+    // O backup não deve falhar por referências antigas sem arquivo local ou remoto.
+    // Esta função altera somente a cópia exportada, nunca os registros ativos.
     const copia = normalizarDados(dados);
     let ausentes = 0;
     for (const registro of todosRegistrosComFotos(copia)) {
@@ -2873,11 +2878,11 @@ async function prepararDadosBackupV99(dados, usuario) {
         for (const ref of refs) {
             assegurarUsuario(usuario);
             let foto = await obterFotoDoCacheLocal(usuario, ref.fotoDocId);
-            // Se a foto estiver apenas na nuvem, baixa uma cópia para o cache
-            // antes de incluí-la no ZIP. Só ignora se não existir localmente nem na nuvem.
             if (!foto?.blob && navigator.onLine !== false && typeof baixarFotoFirestoreV98 === 'function') {
-                try { foto = await baixarFotoFirestoreV98(usuario, ref.fotoDocId) || foto; } catch (e) {
-                    console.warn('Não foi possível recuperar a foto da nuvem para o backup:', ref.fotoDocId, e);
+                try {
+                    foto = await baixarFotoFirestoreV98(usuario, ref.fotoDocId) || foto;
+                } catch (e) {
+                    console.warn('Não foi possível baixar a foto da nuvem para o backup:', ref.fotoDocId, e);
                 }
             }
             if (foto?.blob) validas.push(ref);
@@ -2895,15 +2900,44 @@ async function prepararDadosBackupV99(dados, usuario) {
 
 async function montarBackupCompleto(dados, usuario) {
     const preparado = await prepararDadosBackupV99(dados, usuario);
-    const pacote = { app: 'Projeto Leve', versao: 3, salvoEm: new Date().toISOString(), dados: preparado.dados, fotos: [], fotosAusentesIgnoradas: preparado.ausentes };
+    const pacote = {
+        app: 'Projeto Leve', versao: 3, salvoEm: new Date().toISOString(),
+        dados: preparado.dados, fotos: [], fotosAusentesIgnoradas: preparado.ausentes
+    };
     const arquivos = [];
     const referencias = referenciasFotos(pacote.dados);
+    const idsIncluidos = new Set();
     for (const referencia of referencias.values()) {
         assegurarUsuario(usuario);
         definirTrabalhoBackup('Preparando foto ' + (arquivos.length + 1) + ' de ' + referencias.size + '...');
-        const foto = await dadosFotoBackup(usuario, referencia);
+        let foto = null;
+        try {
+            foto = await dadosFotoBackup(usuario, referencia);
+        } catch (e) {
+            console.warn('Foto ignorada no backup:', referencia.fotoDocId, e);
+        }
+        // Se a foto não estiver nem no aparelho nem na nuvem, não interrompe
+        // a exportação dos demais dados e imagens.
+        if (!foto?.blob) {
+            pacote.fotosAusentesIgnoradas++;
+            continue;
+        }
         arquivos.push({ nome: foto.info.arquivo, blob: foto.blob, crc: foto.crc });
         pacote.fotos.push(foto.info);
+        idsIncluidos.add(referencia.fotoDocId);
+    }
+    // Garante que o JSON exportado não contenha referências para imagens
+    // que não puderam ser recuperadas. Os dados originais do app não mudam.
+    for (const registro of todosRegistrosComFotos(pacote.dados)) {
+        const refs = obterFotosRegistro(registro);
+        if (!refs.length) continue;
+        const validas = refs.filter(ref => idsIncluidos.has(ref.fotoDocId));
+        if (Array.isArray(registro.fotos)) {
+            registro.fotos = validas.map(ref => ({...ref}));
+            if (!registro.fotos.length) delete registro.fotos;
+        } else if (registro.fotoDocId && !idsIncluidos.has(registro.fotoDocId)) {
+            for (const campo of ['fotoDocId','fotoNome','fotoArmazenamento','fotoStatus','fotoContentType','fotoTipo','fotoTamanho']) delete registro[campo];
+        }
     }
     assegurarUsuario(usuario);
     const json = new Blob([JSON.stringify(pacote)], { type: 'application/json' });
