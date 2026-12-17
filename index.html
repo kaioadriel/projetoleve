@@ -2861,8 +2861,41 @@ async function dadosFotoBackup(usuario, referencia) {
     } };
 }
 
+async function prepararDadosBackupV99(dados, usuario) {
+    // O backup não deve falhar por referências antigas cujo arquivo local já não existe.
+    // Removemos apenas essas referências da cópia exportada, sem alterar appData.
+    const copia = normalizarDados(dados);
+    let ausentes = 0;
+    for (const registro of todosRegistrosComFotos(copia)) {
+        const refs = obterFotosRegistro(registro);
+        if (!refs.length) continue;
+        const validas = [];
+        for (const ref of refs) {
+            assegurarUsuario(usuario);
+            let foto = await obterFotoDoCacheLocal(usuario, ref.fotoDocId);
+            // Se a foto estiver apenas na nuvem, baixa uma cópia para o cache
+            // antes de incluí-la no ZIP. Só ignora se não existir localmente nem na nuvem.
+            if (!foto?.blob && navigator.onLine !== false && typeof baixarFotoFirestoreV98 === 'function') {
+                try { foto = await baixarFotoFirestoreV98(usuario, ref.fotoDocId) || foto; } catch (e) {
+                    console.warn('Não foi possível recuperar a foto da nuvem para o backup:', ref.fotoDocId, e);
+                }
+            }
+            if (foto?.blob) validas.push(ref);
+            else ausentes++;
+        }
+        if (Array.isArray(registro.fotos)) {
+            registro.fotos = validas.map(ref => ({...ref}));
+        } else if (registro.fotoDocId && !validas.length) {
+            for (const campo of ['fotoDocId','fotoNome','fotoArmazenamento','fotoStatus','fotoContentType','fotoTipo','fotoTamanho']) delete registro[campo];
+        }
+        if (Array.isArray(registro.fotos) && registro.fotos.length === 0) delete registro.fotos;
+    }
+    return { dados: copia, ausentes };
+}
+
 async function montarBackupCompleto(dados, usuario) {
-    const pacote = { app: 'Projeto Leve', versao: 3, salvoEm: new Date().toISOString(), dados: normalizarDados(dados), fotos: [] };
+    const preparado = await prepararDadosBackupV99(dados, usuario);
+    const pacote = { app: 'Projeto Leve', versao: 3, salvoEm: new Date().toISOString(), dados: preparado.dados, fotos: [], fotosAusentesIgnoradas: preparado.ausentes };
     const arquivos = [];
     const referencias = referenciasFotos(pacote.dados);
     for (const referencia of referencias.values()) {
@@ -6595,10 +6628,13 @@ async function exportarBackup() {
     const usuario = currentUser.uid, dados = normalizarDados(appData);
     try {
         definirTrabalhoBackup('Preparando backup completo...');
-        const { arquivo } = await montarBackupCompleto(dados, usuario);
+        const { pacote, arquivo } = await montarBackupCompleto(dados, usuario);
         assegurarUsuario(usuario);
         baixarBlob('Projeto_Leve_backup_completo_' + hojeISO() + '.zip', arquivo);
-        definirTrabalhoBackup('Backup completo preparado para download, com todas as fotos originais.');
+        const ausentes = Number(pacote.fotosAusentesIgnoradas) || 0;
+        definirTrabalhoBackup(ausentes
+            ? 'Backup concluído. ' + ausentes + ' referência(s) antiga(s) sem arquivo local foram ignoradas; os registros e as demais fotos foram incluídos.'
+            : 'Backup completo preparado para download, com todas as fotos disponíveis.');
     } catch (error) { definirTrabalhoBackup('Falha no backup: ' + error.message); alert(error.message); }
 }
 
@@ -19449,17 +19485,15 @@ function garantirPainelFirebaseV64() {
     panel.className = 'firebase-cloud-panel-v64';
     panel.innerHTML = `
       <div class="firebase-cloud-head-v64">
-        <div><div class="label">Banco híbrido</div><strong>Firestore + armazenamento local</strong></div>
+        <div><div class="label">Banco de dados online</div><strong>Firestore</strong></div>
         <span id="firebase-cloud-dot-v64" class="firebase-cloud-dot-v64 neutral" aria-hidden="true"></span>
       </div>
       <div id="firebase-cloud-status-v64" class="firebase-cloud-status-v64 neutral">Aguardando autenticação.</div>
       <div id="firebase-cloud-last-v64" class="small">Ainda não sincronizado.</div>
       <div class="firebase-cloud-actions-v64">
         <button type="button" class="btn btn-primary" onclick="sincronizarAgoraFirebaseV64(true)">Sincronizar agora</button>
-        <button type="button" class="btn btn-outline" onclick="enviarDadosParaNuvemV64(true)">Enviar este aparelho</button>
-        <button type="button" class="btn btn-outline" onclick="baixarDadosDaNuvemV64(true)">Baixar da nuvem</button>
       </div>
-      <div class="firebase-cloud-photo-note-v64"><b>Fotos:</b> os arquivos originais continuam apenas neste aparelho nesta etapa. O Firestore recebe somente os dados e as referências das fotos.</div>`;
+      <div class="firebase-cloud-photo-note-v64"><b>Fotos:</b> imagens compactadas e armazenadas no Firestore. O cache local serve apenas como apoio offline.</div>`;
     caixaConta.insertAdjacentElement('afterend', panel);
 }
 
@@ -19702,7 +19736,7 @@ async function reconciliarFirebaseV64({interativo=false} = {}) {
     }
     salvarMetaFirebaseV64({...metaLocal, syncedAt:new Date().toISOString()});
     marcarPendenteFirebaseV64(false);
-    definirEstadoNuvemV64('Tudo sincronizado. Dados neste aparelho + Firestore. Fotos usam sincronização separada pelo Google Drive.', 'positive');
+    definirEstadoNuvemV64('Tudo sincronizado com o Firestore. O cache local é usado somente como contingência offline.', 'positive');
     return true;
 }
 
@@ -19907,25 +19941,9 @@ function garantirEstilosDriveV65(){
 }
 
 function garantirPainelDriveV65(){
-    garantirEstilosDriveV65();
-    const firebasePanel=document.getElementById('firebase-cloud-panel-v64');
-    if(!firebasePanel)return;
-    const nota=firebasePanel.querySelector('.firebase-cloud-photo-note-v64');
-    if(nota)nota.innerHTML='<b>Fotos:</b> os arquivos originais ficam no aparelho e podem ser replicados, sem recompressão, no Google Drive pelo painel abaixo.';
-    if(document.getElementById('drive-photo-panel-v65')){definirStatusDriveV65(driveStatusV65.mensagem,driveStatusV65.tipo);return;}
-    const panel=document.createElement('div');panel.id='drive-photo-panel-v65';panel.className='drive-photo-panel-v65';panel.dataset.plNoCustomize='1';panel.innerHTML=`
-      <div class="drive-photo-head-v65"><div><div class="label">Fotos híbridas</div><strong>IndexedDB + Google Drive</strong></div><span id="drive-photo-dot-v65" class="drive-photo-dot-v65 neutral"></span></div>
-      <div id="drive-photo-status-v65" class="drive-photo-status-v65 neutral">Google Drive ainda não conectado.</div>
-      <div id="drive-photo-auth-v65" class="small">Drive desconectado nesta sessão.</div>
-      <div id="drive-photo-progress-v65" class="drive-photo-progress-v65"></div>
-      <div class="drive-photo-actions-v65">
-        <button type="button" class="btn btn-primary" onclick="conectarGoogleDriveV65()">Conectar Google Drive</button>
-        <button type="button" class="btn btn-outline" onclick="sincronizarFotosDriveV65({interativo:true,baixarAusentes:true})">Sincronizar fotos</button>
-        <button type="button" class="btn btn-outline" onclick="sincronizarFotosDriveV65({interativo:true,baixarAusentes:false})">Enviar fotos locais</button>
-      </div>
-      <div class="drive-photo-note-v65"><b>Qualidade original:</b> o Projeto Leve envia ao Drive exatamente o Blob salvo no IndexedDB. Não passa por canvas, redimensionamento nem nova compressão. Em outro aparelho, <b>Sincronizar fotos</b> baixa as imagens ausentes e guarda uma cópia local para o app continuar funcionando normalmente.</div>`;
-    firebasePanel.insertAdjacentElement('afterend',panel);
-    definirStatusDriveV65(driveStatusV65.mensagem,driveStatusV65.tipo);
+    // V99: fotos novas são sincronizadas diretamente com o Firestore.
+    // O painel legado do Google Drive foi removido da interface.
+    document.getElementById('drive-photo-panel-v65')?.remove();
 }
 
 function usuarioUsaGoogleV65(){return !!currentUser?.providerData?.some?.(p=>p.providerId==='google.com');}
@@ -24092,8 +24110,6 @@ function instalarPainelFotosFirestoreV98(){
     const painel=document.getElementById('firebase-cloud-panel-v64');if(!painel||document.getElementById('firebase-photo-cloud-status-v98'))return;
     const nota=painel.querySelector('.firebase-cloud-photo-note-v64');
     if(nota)nota.innerHTML='<b>Fotos:</b> compactadas e armazenadas no próprio Firestore, em blocos protegidos por usuário. O aparelho mantém apenas um cache para uso offline.';
-    const drive=document.getElementById('drive-photo-panel-v65');
-    if(drive){const h=drive.querySelector('.drive-photo-head-v65 strong');if(h)h.textContent='Recuperação de fotos antigas do Google Drive';}
     const status=document.createElement('div');status.id='firebase-photo-cloud-status-v98';status.className='firebase-cloud-status-v64 neutral';status.style.marginTop='10px';status.textContent=fotosCloudStatusV98.mensagem;
     const botao=document.createElement('button');botao.type='button';botao.className='btn btn-outline';botao.style.cssText='width:100%;margin-top:8px;min-height:42px';botao.textContent='Sincronizar fotos agora';botao.onclick=()=>sincronizarFotosFirestoreV98({interativo:true});
     painel.append(status,botao);

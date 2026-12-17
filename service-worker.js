@@ -1,5 +1,5 @@
-const CACHE_VERSION = 'projeto-leve-v98-fotos-firestore';
-const RUNTIME_CACHE = 'projeto-leve-runtime-v99-firestore-photos-clean';
+const CACHE_VERSION = 'projeto-leve-v100-firestore-central';
+const RUNTIME_CACHE = 'projeto-leve-runtime-v100-firestore-central';
 const APP_SHELL = [
   './',
   './index.html',
