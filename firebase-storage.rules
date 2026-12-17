@@ -1,8 +1,7 @@
 rules_version = '2';
-
 service firebase.storage {
   match /b/{bucket}/o {
-    // Fotos são armazenadas localmente no IndexedDB, sem compressão.
+    // O Projeto Leve não utiliza Firebase Storage: fotos compactadas ficam no Firestore.
     match /{allPaths=**} {
       allow read, write: if false;
     }

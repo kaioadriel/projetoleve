@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Projeto Leve">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <link rel="manifest" href="./manifest.json?v=78-metas-auto">
+    <link rel="manifest" href="./manifest.json?v=99-firestore-photos-clean">
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192-v70.png">
     <link rel="apple-touch-icon" href="./icons/icon-192-v70.png">
     <script>
@@ -2351,37 +2351,7 @@ body[data-painel-view="dashboard"] #page-title,body[data-painel-view="dashboard"
                 <div id="storage-error" role="alert" class="storage-error hidden"></div>
                 <div id="backup-info" class="small text-center" style="margin-top: 15px; color: var(--text-secondary)"></div>
 
-                <div class="automatic-backup-panel" aria-label="Backup automático">
-                    <div class="automatic-backup-block">
-                        <div class="automatic-backup-heading">
-                            <span>Cópia interna automática</span>
-                            <span id="backup-interno-dot" class="automatic-backup-dot" aria-hidden="true"></span>
-                        </div>
-                        <div id="backup-interno-status" class="automatic-backup-status">Preparando proteção local...</div>
-                        <p class="automatic-backup-help">As versões recentes dos registros são preservadas junto com as fotos necessárias para recuperá-las. Para proteger contra perda do aparelho, use também o backup completo.</p>
-                        <button type="button" class="btn btn-outline" style="margin-top:12px" onclick="restaurarCopiaInterna()">Restaurar cópia interna</button>
-                        <div id="copia-interna-escolha" class="hidden" style="margin-top:12px"><label for="copia-interna-select">Versão para restaurar</label><select id="copia-interna-select"></select><button type="button" class="btn btn-outline" style="margin-top:8px" onclick="confirmarRestauracaoInterna()">Restaurar versão selecionada</button></div>
-                    </div>
 
-                    <div class="automatic-backup-block">
-                        <div class="automatic-backup-heading">
-                            <span>Backup automático em pasta</span>
-                            <span id="backup-pasta-dot" class="automatic-backup-dot warning" aria-hidden="true"></span>
-                        </div>
-                        <div id="backup-pasta-status" class="automatic-backup-status">Nenhuma pasta selecionada.</div>
-                        <div class="automatic-backup-folder">
-                            <div class="label">Pasta selecionada</div>
-                            <div id="backup-pasta-nome" class="automatic-backup-folder-name">Nenhuma</div>
-                        </div>
-                        <button type="button" class="btn btn-outline" style="margin:10px 0" onclick="restaurarBackupDaPasta()">Restaurar da pasta</button>
-                        <div class="automatic-backup-actions">
-                            <button type="button" id="btn-selecionar-pasta-backup" class="btn btn-outline" onclick="selecionarPastaBackup()">Selecionar pasta</button>
-                            <button type="button" id="btn-salvar-pasta-agora" class="btn btn-outline" onclick="salvarBackupNaPastaAgora()">Salvar agora</button>
-                        </div>
-                        <button type="button" id="btn-desativar-pasta-backup" class="automatic-backup-disable hidden" onclick="desativarPastaBackup()">Desativar pasta selecionada</button>
-                        <p id="backup-pasta-ajuda" class="automatic-backup-help">O arquivo “backup-projeto-leve-automatico.json” será atualizado após cada alteração. As fotos originais também serão copiadas para a subpasta “fotos-projeto-leve”. A autorização depende das regras do navegador.</p>
-                    </div>
-                </div>
             </div>
             <div class="card">
                 <div class="v30-summary-head">
@@ -4396,6 +4366,7 @@ async function salvarFotoNoCacheLocal(uid, fotoDocId, blob, metadados = {}) {
             largura: metadados.largura || 0,
             altura: metadados.altura || 0,
             nomeOriginal: metadados.nomeOriginal || 'foto',
+            originalSize: Number(metadados.originalSize) || Number(blob?.size) || 0,
             atualizadoEm: new Date().toISOString()
         });
         transacao.oncomplete = () => resolve(true);
@@ -6476,26 +6447,20 @@ function atualizarInterfaceBackupAutomatico() {
 }
 
 async function inicializarBackupAutomatico() {
+    // A interface de backup em pasta foi removida. Mantemos apenas uma
+    // cópia interna silenciosa como proteção de emergência local.
     const usuario = sufixoUsuarioBackup();
     usuarioBackupInicializado = usuario;
-    const copia = lerCopiaInternaAutomatica();
-    ultimoBackupInternoEm = copia?.salvoEm || '';
     backupPastaHandle = null;
     backupPastaPermissao = 'indisponivel';
-    ultimoBackupPastaEm = localStorage.getItem(chaveStatusBackupPastaUsuario()) || '';
-    if (typeof window.showDirectoryPicker === 'function') {
-        try {
-            const handle = await obterHandleBackupPasta();
-            if (usuarioBackupInicializado !== usuario) return;
-            backupPastaHandle = handle;
-            backupPastaPermissao = handle ? await verificarPermissaoBackupPasta(handle, false) : 'indisponivel';
-        } catch (error) {
-            console.warn('Não foi possível recuperar a pasta de backup:', error);
-        }
+    backupPastaPendente = null;
+    clearTimeout(backupPastaTimer);
+    const copia = lerCopiaInternaAutomatica();
+    ultimoBackupInternoEm = copia?.salvoEm || '';
+    if (!copia && !dadosLocaisBloqueados) {
+        try { salvarCopiaInternaAutomatica(); }
+        catch (error) { registrarFalhaArmazenamento(error); }
     }
-    if (!copia && !dadosLocaisBloqueados) { try { salvarCopiaInternaAutomatica(); } catch (error) { registrarFalhaArmazenamento(error); } }
-    atualizarInterfaceBackupAutomatico();
-    if (backupPastaHandle && backupPastaPermissao === 'granted' && !dadosLocaisBloqueados) enfileirarBackupAutomaticoNaPasta();
     atualizarUsoArmazenamento();
 }
 
@@ -6575,6 +6540,7 @@ async function gravarBackupAutomaticoNaPasta(conteudo, handle, usuario, geracao 
 }
 
 function enfileirarBackupAutomaticoNaPasta() {
+    return Promise.resolve(false);
     if (!backupPastaHandle || backupPastaPermissao !== 'granted' || dadosLocaisBloqueados) return Promise.resolve(false);
     backupPastaPendente = { conteudo: JSON.stringify(appData), handle: backupPastaHandle, usuario: sufixoUsuarioBackup(), geracao: geracaoBackupPasta };
     clearTimeout(backupPastaTimer);
@@ -20734,13 +20700,13 @@ function pesoProjetadoPainelV68(data) {
     return referencia.peso + diffDays(data, referencia.data) * ritmo;
 }
 
-function previsaoRitmoPainelV68(ritmoOpcional) {
+function previsaoRitmoPainelV68() {
     if (!temConfigCalculo()) return {estado:'configurar'};
     const referencia = referenciaPesoPainelV68();
     const inicial = numeroValido(appData.config.pesoInicial);
     const meta = numeroValido(appData.config.pesoMeta);
     const direcao = Math.sign(meta - inicial);
-    const ritmo = ritmoOpcional !== undefined ? ritmoOpcional : calcularMediaUltimos7DiasPainelV69();
+    const ritmo = calcularMediaUltimos7DiasPainelV69();
     if (obterCicloAtivoV48()?.tipo === 'manutencao') return {estado:'manutencao'};
     if (!referencia.registrado) return {estado:'aguardando'};
     if (direcao === 0 || (direcao < 0 ? referencia.peso <= meta : referencia.peso >= meta)) {
@@ -21013,7 +20979,7 @@ renderExplicacaoPainelV68 = function() {
         ? formatDateBR(resumo.primeiro.data) + ' a ' + formatDateBR(resumo.ultimo.data)
         : formatDateBR(resumo.inicio) + ' a ' + formatDateBR(resumo.fim || resumo.hoje);
     const nomeCiclo = resumo.ciclo?.nome || 'Ciclo atual';
-    out.innerHTML = '<h4>Pela meta do ciclo</h4><dl><dt>Ciclo analisado</dt><dd>' + escapeHtml(nomeCiclo) + '</dd><dt>Início do ciclo</dt><dd>' + formatDateBR(resumo.inicio) + '</dd><dt>Peso inicial</dt><dd>' + formatBR(cfg.pesoInicial) + ' kg</dd><dt>Meta final</dt><dd>' + formatBR(cfg.pesoMeta) + ' kg</dd><dt>Meta diária</dt><dd>' + textoRitmoPainelV68(numeroValido(cfg.metaKgPorDia)) + '</dd></dl><p>A data planejada usa o percurso completo desde o início do ciclo. Novas pesagens não mudam esse plano.</p><h4>Pelo ritmo observado</h4><dl><dt>Período usado</dt><dd>' + periodo + '</dd><dt>Pontos de peso usados</dt><dd>' + resumo.pontos.length + '</dd><dt>Intervalo real</dt><dd>' + intervalo + ' dia' + (intervalo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(ritmo) + '</dd><dt>Última pesagem</dt><dd>' + (ref.registrado ? formatDateBR(ref.data) : 'Sem registro') + '</dd></dl><p>O ritmo/dia é a variação entre o peso inicial do ciclo e a última pesagem válida, dividida pelo número real de dias desde o início do ciclo. Se houver mais de uma pesagem no mesmo dia, vale a última.</p><p>A previsão parte da última pesagem registrada e projeta esse ritmo até a meta.</p>';
+    out.innerHTML = '<h4>Pela meta do ciclo</h4><dl><dt>Ciclo analisado</dt><dd>' + escapeHtml(nomeCiclo) + '</dd><dt>Início do ciclo</dt><dd>' + formatDateBR(resumo.inicio) + '</dd><dt>Peso inicial</dt><dd>' + formatBR(cfg.pesoInicial) + ' kg</dd><dt>Meta final</dt><dd>' + formatBR(cfg.pesoMeta) + ' kg</dd><dt>Meta diária</dt><dd>' + textoRitmoPainelV68(numeroValido(cfg.metaKgPorDia)) + '</dd></dl><p>A data planejada usa o percurso completo desde o início do ciclo. Novas pesagens não mudam esse plano.</p><h4>Pelo ritmo observado</h4><dl><dt>Período usado</dt><dd>' + periodo + '</dd><dt>Pontos de peso usados</dt><dd>' + resumo.pontos.length + '</dd><dt>Intervalo real</dt><dd>' + intervalo + ' dia' + (intervalo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(ritmo) + '</dd><dt>Última pesagem</dt><dd>' + (ref.registrado ? formatDateBR(ref.data) : 'Sem registro') + '</dd></dl><p>O ritmo/dia considera as duas últimas semanas: é a variação entre a última pesagem válida e a pesagem de 14 dias antes (ou a mais próxima anterior a essa data), dividida pelo número real de dias entre elas. Se o ciclo ainda tiver menos de 2 semanas, parte do início do ciclo. Se houver mais de uma pesagem no mesmo dia, vale a última.</p><p>A previsão parte da última pesagem registrada e projeta esse ritmo até a meta.</p>';
 };
 
 // Campos pessoais adicionais persistem dentro de config e também entram normalmente nos backups.
@@ -23373,7 +23339,7 @@ instalarArrasteDivisorComparacaoV88();
    próxima anterior), dividida pelo número real de dias entre elas. */
 const PL_SCHEMA_VERSION_V89 = 89;
 
-function dadosRitmoCicloAtualPainelV89(janelaDias = 14) {
+function dadosRitmoCicloAtualPainelV89() {
     const ciclo = typeof obterCicloAtivoV48 === 'function' ? obterCicloAtivoV48() : null;
     const hoje = hojeISO();
     const inicio = dataISOValida(ciclo?.dataInicio)
@@ -23402,17 +23368,15 @@ function dadosRitmoCicloAtualPainelV89(janelaDias = 14) {
     if (pontos.length < 2) {
         return { ritmo: NaN, pontos, inicio, hoje: fim, fim, dias: 0, ciclo };
     }
-    // V98 — por padrão o ritmo usa as DUAS ÚLTIMAS SEMANAS; janelaDias nulo = ciclo inteiro.
+    // V98 — o ritmo usa as DUAS ÚLTIMAS SEMANAS, não o ciclo inteiro.
     // Ponto final: última pesagem válida do ciclo. Ponto inicial: a pesagem exatamente
     // 14 dias antes; se não existir, a mais próxima ANTERIOR a essa data. Se o ciclo
     // ainda não tem 14 dias (nenhum ponto nessa condição), usa o início do ciclo.
     const ultimo = pontos[pontos.length - 1];
+    const limite = addDiasISO(ultimo.data, -14);
     let primeiro = null;
-    if (janelaDias) {
-        const limite = addDiasISO(ultimo.data, -janelaDias);
-        for (const ponto of pontos) {
-            if (ponto.data <= limite) primeiro = ponto; else break;
-        }
+    for (const ponto of pontos) {
+        if (ponto.data <= limite) primeiro = ponto; else break;
     }
     if (!primeiro) primeiro = pontos[0];
     const dias = diffDays(ultimo.data, primeiro.data);
@@ -23449,32 +23413,7 @@ renderExplicacaoPainelV68 = function() {
         : formatDateBR(resumo.inicio) + ' a ' + formatDateBR(resumo.fim || resumo.hoje);
     const inicio = resumo.inicio || cfg.dataInicial;
     const nomeCiclo = resumo.ciclo?.nome || 'Ciclo atual';
-    const resumoCiclo = dadosRitmoCicloAtualPainelV89(null);
-    const textoDataV98 = (prev) => {
-        if (!prev || !prev.estado) return 'Sem previsão';
-        if (prev.estado === 'manutencao') return 'Não se aplica (manutenção)';
-        if (prev.estado === 'atingida') return 'Meta atingida em ' + formatDateBR(prev.data);
-        if (prev.estado === 'prevista' || prev.estado === 'desatualizada') {
-            const d = diffDays(prev.data, hojeISO());
-            const rel = d > 0 ? 'em ' + d + ' dia' + (d === 1 ? '' : 's') : d === 0 ? 'hoje' : 'há ' + Math.abs(d) + ' dia' + (d === -1 ? '' : 's');
-            return formatDateBR(prev.data) + ' (' + rel + ')';
-        }
-        if (prev.estado === 'sem-ritmo') return 'Sem previsão (o ritmo não aponta para a meta)';
-        return 'Aguardando pesos';
-    };
-    const planejadaV98 = calcularDataPlanejadaParaMeta();
-    const dataPlano = planejadaV98 ? textoDataV98({ estado: 'prevista', data: planejadaV98.data }) : 'Sem previsão (confira a meta diária)';
-    const dataRitmo2s = textoDataV98(previsaoRitmoPainelV68(ritmo));
-    const dataRitmoCiclo = textoDataV98(previsaoRitmoPainelV68(resumoCiclo.ritmo));
-    const periodoCiclo = resumoCiclo.primeiro && resumoCiclo.ultimo
-        ? formatDateBR(resumoCiclo.primeiro.data) + ' a ' + formatDateBR(resumoCiclo.ultimo.data)
-        : formatDateBR(resumoCiclo.inicio) + ' a ' + formatDateBR(resumoCiclo.fim || resumoCiclo.hoje);
-    const intervaloCiclo = resumoCiclo.dias || 0;
-    const ultimaPesagem = ref.registrado ? formatDateBR(ref.data) : 'Sem registro';
-    out.innerHTML =
-        '<h4>Pela meta do ciclo</h4><dl><dt>Ciclo analisado</dt><dd>' + escapeHtml(nomeCiclo) + '</dd><dt>Início do ciclo</dt><dd>' + formatDateBR(inicio) + '</dd><dt>Peso inicial</dt><dd>' + formatBR(cfg.pesoInicial) + ' kg</dd><dt>Meta final</dt><dd>' + formatBR(cfg.pesoMeta) + ' kg</dd><dt>Meta diária</dt><dd>' + textoRitmoPainelV68(numeroValido(cfg.metaKgPorDia)) + '</dd><dt>Data prevista</dt><dd>' + dataPlano + '</dd></dl><p>A data planejada usa o percurso completo desde o início do ciclo. Novas pesagens não mudam esse plano.</p>' +
-        '<h4>Pelo ritmo (últimas 2 semanas)</h4><dl><dt>Período usado</dt><dd>' + periodo + '</dd><dt>Pesagens do ciclo</dt><dd>' + resumo.pontos.length + '</dd><dt>Intervalo real</dt><dd>' + intervalo + ' dia' + (intervalo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(ritmo) + '</dd><dt>Última pesagem</dt><dd>' + ultimaPesagem + '</dd><dt>Data prevista</dt><dd>' + dataRitmo2s + '</dd></dl><p>O ritmo/dia considera as duas últimas semanas: é a variação entre a última pesagem válida e a pesagem de 14 dias antes (ou a mais próxima anterior a essa data), dividida pelo número real de dias entre elas. Se o ciclo ainda tiver menos de 2 semanas, parte do início do ciclo. Se houver mais de uma pesagem no mesmo dia, vale a última.</p><p>A previsão parte da última pesagem registrada e projeta esse ritmo até a meta.</p>' +
-        '<h4>Pelo ritmo desde o início do ciclo</h4><dl><dt>Período usado</dt><dd>' + periodoCiclo + '</dd><dt>Pesagens do ciclo</dt><dd>' + resumoCiclo.pontos.length + '</dd><dt>Intervalo real</dt><dd>' + intervaloCiclo + ' dia' + (intervaloCiclo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(resumoCiclo.ritmo) + '</dd><dt>Última pesagem</dt><dd>' + ultimaPesagem + '</dd><dt>Data prevista</dt><dd>' + dataRitmoCiclo + '</dd></dl><p>O ritmo/dia é a variação entre o peso inicial do ciclo e a última pesagem válida, dividida pelo número real de dias desde o início do ciclo. A previsão também parte da última pesagem registrada.</p>';
+    out.innerHTML = '<h4>Pela meta do ciclo</h4><dl><dt>Ciclo analisado</dt><dd>' + escapeHtml(nomeCiclo) + '</dd><dt>Início do ciclo</dt><dd>' + formatDateBR(inicio) + '</dd><dt>Peso inicial</dt><dd>' + formatBR(cfg.pesoInicial) + ' kg</dd><dt>Meta final</dt><dd>' + formatBR(cfg.pesoMeta) + ' kg</dd><dt>Meta diária</dt><dd>' + textoRitmoPainelV68(numeroValido(cfg.metaKgPorDia)) + '</dd></dl><p>A data planejada usa o percurso completo desde o início do ciclo. Novas pesagens não mudam esse plano.</p><h4>Pelo ritmo observado</h4><dl><dt>Período usado</dt><dd>' + periodo + '</dd><dt>Pesagens do ciclo</dt><dd>' + resumo.pontos.length + '</dd><dt>Intervalo real</dt><dd>' + intervalo + ' dia' + (intervalo === 1 ? '' : 's') + '</dd><dt>Ritmo/dia</dt><dd>' + textoRitmoPainelV68(ritmo) + '</dd><dt>Última pesagem</dt><dd>' + (ref.registrado ? formatDateBR(ref.data) : 'Sem registro') + '</dd></dl><p>O ritmo/dia considera as duas últimas semanas: é a variação entre a última pesagem válida e a pesagem de 14 dias antes (ou a mais próxima anterior a essa data), dividida pelo número real de dias entre elas. Se o ciclo ainda tiver menos de 2 semanas, parte do início do ciclo. Se houver mais de uma pesagem no mesmo dia, vale a última.</p><p>A previsão parte da última pesagem registrada e projeta esse ritmo até a meta.</p>';
 };
 
 function atualizarRotuloRitmoCicloV89() {
@@ -23959,6 +23898,230 @@ renderRemedios = function(...args) {
     }
     return r;
 };
+
+
+/* =========================================================
+   V98 — Fotos no Cloud Firestore (plano Spark, sem Firebase Storage)
+   - Imagens compactadas no dispositivo (WebP/JPEG) e cacheadas no IndexedDB.
+   - Firestore guarda metadados + blocos Base64 em subcoleção por foto.
+   - Cada documento de bloco fica abaixo do limite de 1 MiB.
+   - Offline: mantém cache e tenta novamente ao recuperar a conexão.
+   ========================================================= */
+const PL_FOTO_CLOUD_V98 = {
+    maxDim: 1600,
+    targetBytes: 450 * 1024,
+    chunkChars: 500000,
+    collection: 'photos'
+};
+let fotosCloudSyncV98 = false;
+let fotosCloudTimerV98 = null;
+let fotosCloudStatusV98 = { mensagem:'Fotos aguardando sincronização.', tipo:'neutral' };
+
+function fotoCloudRefV98(uid,id){ return doc(db,'users',uid,PL_FOTO_CLOUD_V98.collection,id); }
+function fotoCloudChunksV98(uid,id){ return collection(db,'users',uid,PL_FOTO_CLOUD_V98.collection,id,'chunks'); }
+function statusFotosCloudV98(msg,tipo='neutral'){
+    fotosCloudStatusV98={mensagem:String(msg||''),tipo};
+    const el=document.getElementById('firebase-photo-cloud-status-v98');
+    if(el){el.textContent=fotosCloudStatusV98.mensagem;el.className='firebase-cloud-status-v64 '+tipo;}
+}
+
+async function comprimirFotoCloudV98(blob){
+    if(!blob || !String(blob.type||'').startsWith('image/')) return blob;
+    if(String(blob.type).toLowerCase()==='image/webp' && blob.size<=PL_FOTO_CLOUD_V98.targetBytes) return blob;
+    if(['image/gif','image/svg+xml'].includes(String(blob.type).toLowerCase())) return blob;
+    let fonte=null, liberar=()=>{};
+    try{
+        if(typeof createImageBitmap==='function'){
+            fonte=await createImageBitmap(blob,{imageOrientation:'from-image'});
+            liberar=()=>fonte?.close?.();
+        }else{
+            const url=URL.createObjectURL(blob),img=new Image();
+            await new Promise((res,rej)=>{img.onload=res;img.onerror=()=>rej(new Error('Não foi possível abrir a imagem para compactação.'));img.src=url;});
+            fonte=img;liberar=()=>URL.revokeObjectURL(url);
+        }
+        const w=fonte.width||fonte.naturalWidth,h=fonte.height||fonte.naturalHeight;
+        if(!w||!h) return blob;
+        const escala=Math.min(1,PL_FOTO_CLOUD_V98.maxDim/Math.max(w,h));
+        const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*escala));canvas.height=Math.max(1,Math.round(h*escala));
+        const ctx=canvas.getContext('2d',{alpha:true});ctx.drawImage(fonte,0,0,canvas.width,canvas.height);
+        const tipoSaida='image/webp';
+        let qualidade=.82,saida=await new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(new Error('Falha ao compactar a imagem.')),tipoSaida,qualidade));
+        while(saida.size>PL_FOTO_CLOUD_V98.targetBytes && qualidade>.48){qualidade-=.08;saida=await new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(new Error('Falha ao compactar a imagem.')),tipoSaida,qualidade));}
+        if(saida.size>PL_FOTO_CLOUD_V98.targetBytes && escala>.55){
+            const fator=Math.sqrt(PL_FOTO_CLOUD_V98.targetBytes/saida.size)*.92;
+            const w2=Math.max(1,Math.round(canvas.width*fator)),h2=Math.max(1,Math.round(canvas.height*fator));
+            const c2=document.createElement('canvas');c2.width=w2;c2.height=h2;c2.getContext('2d').drawImage(canvas,0,0,w2,h2);
+            saida=await new Promise((res,rej)=>c2.toBlob(b=>b?res(b):rej(new Error('Falha ao redimensionar a imagem.')),'image/webp',.68));
+        }
+        return saida?.size ? saida : blob;
+    }catch(e){console.warn('Compactação da foto não aplicada; será preservado o arquivo original.',e);return blob;}
+    finally{try{liberar();}catch{}}
+}
+
+function blobParaBase64CloudV98(blob){return new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>{const v=String(fr.result||'');const i=v.indexOf(',');resolve(i>=0?v.slice(i+1):v);};fr.onerror=()=>reject(fr.error||new Error('Não foi possível preparar a foto para envio.'));fr.readAsDataURL(blob);});}
+function base64ParaBlobCloudV98(base64,tipo){
+    const bin=atob(base64),bytes=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+    return new Blob([bytes],{type:tipo||'image/webp'});
+}
+
+async function enviarFotoFirestoreV98(uid,id,local){
+    if(!uid||uid!==currentUser?.uid)throw new Error('A conta mudou durante o envio da foto.');
+    if(navigator.onLine===false)throw new Error('Sem internet. A foto ficou no aparelho e será enviada depois.');
+    let blob=local?.blob;if(!blob?.size)throw new Error('O arquivo da foto está vazio.');
+    const tamanhoOriginal=Number(local.originalSize)||blob.size;
+    const localUpdatedAt=String(local.atualizadoEm||new Date().toISOString());
+    const compacto=await comprimirFotoCloudV98(blob);
+    if(compacto?.size && compacto.size<blob.size){
+        blob=compacto;
+        await salvarFotoNoCacheLocalBaseV98(uid,id,blob,{contentType:blob.type||'image/webp',largura:Number(local.largura)||0,altura:Number(local.altura)||0,nomeOriginal:local.nomeOriginal||'foto',originalSize:tamanhoOriginal,miniatura:local.miniatura||null});
+    }
+    const base64=await blobParaBase64CloudV98(blob),partes=[];
+    for(let i=0;i<base64.length;i+=PL_FOTO_CLOUD_V98.chunkChars)partes.push(base64.slice(i,i+PL_FOTO_CLOUD_V98.chunkChars));
+    const ref=fotoCloudRefV98(uid,id),antigo=await getDoc(ref),dadosAntigos=antigo.exists()?antigo.data():{};
+    for(let i=0;i<partes.length;i++){
+        await setDoc(doc(db,'users',uid,PL_FOTO_CLOUD_V98.collection,id,'chunks',String(i).padStart(4,'0')),{index:i,base64:partes[i],updatedAt:new Date().toISOString()});
+    }
+    const anteriores=await getDocs(fotoCloudChunksV98(uid,id));
+    for(const d of anteriores.docs){const n=Number(d.data()?.index);if(Number.isFinite(n)&&n>=partes.length)await deleteDoc(d.ref);}
+    await setDoc(ref,{
+        fotoDocId:id,backend:'firestore-chunks-v98',contentType:blob.type||local.contentType||'image/webp',
+        size:blob.size,chunkCount:partes.length,nomeOriginal:local.nomeOriginal||'foto',
+        largura:Number(local.largura)||0,altura:Number(local.altura)||0,
+        originalSize:tamanhoOriginal,
+        updatedAt:new Date().toISOString(),localUpdatedAt,cloudVersion:98
+    },{merge:true});
+    manifestosDriveCacheV65?.set?.(uid+':'+id,{...(dadosAntigos||{}),backend:'firestore-chunks-v98',chunkCount:partes.length,size:blob.size,contentType:blob.type||'image/webp'});
+    await marcarFotoCacheSincronizadaV98(uid,id,localUpdatedAt);
+    return {bytes:blob.size,chunks:partes.length};
+}
+
+async function baixarFotoFirestoreV98(uid,id){
+    if(!uid||uid!==currentUser?.uid||navigator.onLine===false)return null;
+    const metaSnap=await getDoc(fotoCloudRefV98(uid,id));if(!metaSnap.exists())return null;
+    const meta=metaSnap.data()||{};if(meta.backend!=='firestore-chunks-v98'||!Number(meta.chunkCount))return null;
+    const qs=await getDocs(query(fotoCloudChunksV98(uid,id),orderBy('index')));
+    if(qs.size!==Number(meta.chunkCount))throw new Error('A foto '+id+' está incompleta na nuvem.');
+    const base64=qs.docs.map(d=>String(d.data()?.base64||'')).join('');
+    if(!base64)throw new Error('A foto '+id+' não possui conteúdo na nuvem.');
+    const blob=base64ParaBlobCloudV98(base64,meta.contentType);
+    if(!blob.size)throw new Error('A foto baixada está vazia.');
+    await salvarFotoNoCacheLocalBaseV98(uid,id,blob,{
+        contentType:meta.contentType||blob.type,largura:Number(meta.largura)||0,altura:Number(meta.altura)||0,
+        nomeOriginal:meta.nomeOriginal||'foto',originalSize:Number(meta.originalSize)||blob.size,miniatura:null
+    });
+    if(meta.localUpdatedAt)await marcarFotoCacheSincronizadaV98(uid,id,String(meta.localUpdatedAt));
+    return {blob,contentType:meta.contentType||blob.type,largura:meta.largura||0,altura:meta.altura||0,nomeOriginal:meta.nomeOriginal||'foto'};
+}
+
+const salvarFotoNoCacheLocalBaseV98=salvarFotoNoCacheLocal;
+salvarFotoNoCacheLocal=async function(uid,id,blob,metadados={}){
+    const originalSize=Number(blob?.size)||0;
+    const compacto=await comprimirFotoCloudV98(blob);
+    const meta={...metadados,contentType:compacto?.type||metadados.contentType||blob?.type||'image/webp',originalSize};
+    await salvarFotoNoCacheLocalBaseV98(uid,id,compacto,meta);
+    if(uid===currentUser?.uid){
+        if(navigator.onLine===false){statusFotosCloudV98('Foto salva no aparelho. Será enviada quando a internet voltar.','warning');}
+        else agendarEnvioFotosCloudV98();
+    }
+    return true;
+};
+
+const obterFotoDoCacheLocalBaseV98=obterFotoDoCacheLocal;
+obterFotoDoCacheLocal=async function(uid,id){
+    const local=await obterFotoDoCacheLocalBaseV98(uid,id);
+    if(local?.blob)return local;
+    if(uid===currentUser?.uid&&navigator.onLine!==false){
+        try{return await baixarFotoFirestoreV98(uid,id)||local;}catch(e){console.warn('Falha ao recuperar foto do Firestore:',e);throw e;}
+    }
+    return local;
+};
+
+async function marcarFotoCacheSincronizadaV98(uid,id,quando){
+    try{
+        const banco=await abrirBancoFotos();
+        await new Promise((resolve,reject)=>{
+            const tx=banco.transaction(FOTO_DB_STORE,'readwrite'),store=tx.objectStore(FOTO_DB_STORE),req=store.get(chaveFotoLocal(uid,id));
+            req.onsuccess=()=>{if(req.result){req.result.atualizadoEm=quando;store.put(req.result);}};
+            tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error||new Error('Falha ao atualizar estado da foto.'));
+        });
+    }catch(e){console.warn('Não foi possível atualizar a marca de sincronização da foto:',e);}
+}
+function agendarEnvioFotosCloudV98(){
+    if(!currentUser?.uid)return;
+    clearTimeout(fotosCloudTimerV98);
+    fotosCloudTimerV98=setTimeout(()=>sincronizarFotosFirestoreV98({interativo:false}).catch(e=>{console.warn(e);statusFotosCloudV98('Não foi possível sincronizar as fotos: '+(e?.message||e),'negative');}),2200);
+}
+async function sincronizarFotosFirestoreV98(opcoes={}){
+    const interativo=!!opcoes.interativo;
+    if(fotosCloudSyncV98)return false;
+    if(!currentUser?.uid){if(interativo)alert('Faça login primeiro.');return false;}
+    if(navigator.onLine===false){statusFotosCloudV98('Sem internet. As fotos permanecem no aparelho até a conexão voltar.','warning');return false;}
+    fotosCloudSyncV98=true;
+    try{
+        const uid=currentUser.uid,refs=referenciasFotos(appData),ids=[...refs.keys()];let enviadas=0,baixadas=0,jaNuvem=0,erros=0;
+        statusFotosCloudV98('Verificando '+ids.length+' foto(s) e sincronizando com o Firestore...','warning');
+        for(const id of ids){
+            try{
+                if(currentUser?.uid!==uid)throw new Error('A sessão mudou.');
+                const local=await obterFotoDoCacheLocalBaseV98(uid,id);
+                const meta=await getDoc(fotoCloudRefV98(uid,id));
+                const remota=meta.exists()&&meta.data()?.backend==='firestore-chunks-v98';
+                if(local?.blob){
+                    const remotoAtualizado=String(meta.data()?.localUpdatedAt||meta.data()?.updatedAt||'');
+                    const localAtualizado=String(local.atualizadoEm||'');
+                    if(!remota || localAtualizado>remotoAtualizado){
+                        await enviarFotoFirestoreV98(uid,id,local);enviadas++;
+                        await marcarFotoCacheSincronizadaV98(uid,id,localAtualizado);
+                    }else if(remotoAtualizado>localAtualizado){
+                        await baixarFotoFirestoreV98(uid,id);baixadas++;
+                    }else jaNuvem++;
+                }else if(remota){await baixarFotoFirestoreV98(uid,id);baixadas++;}
+                else erros++;
+            }catch(e){erros++;console.warn('Falha ao sincronizar foto '+id,e);}
+        }
+        const resumo=`${ids.length} referência(s): ${enviadas} enviada(s), ${baixadas} baixada(s), ${jaNuvem} já sincronizada(s)`+(erros?`, ${erros} pendência(s)`:'');
+        statusFotosCloudV98(resumo,erros?'warning':'positive');
+        if(interativo)alert('Sincronização de fotos concluída.\n\n'+resumo);
+        return erros===0;
+    }finally{fotosCloudSyncV98=false;}
+}
+window.sincronizarFotosFirestoreV98=()=>sincronizarFotosFirestoreV98({interativo:true});
+
+function instalarPainelFotosFirestoreV98(){
+    const painel=document.getElementById('firebase-cloud-panel-v64');if(!painel||document.getElementById('firebase-photo-cloud-status-v98'))return;
+    const nota=painel.querySelector('.firebase-cloud-photo-note-v64');
+    if(nota)nota.innerHTML='<b>Fotos:</b> compactadas e armazenadas no próprio Firestore, em blocos protegidos por usuário. O aparelho mantém apenas um cache para uso offline.';
+    const drive=document.getElementById('drive-photo-panel-v65');
+    if(drive){const h=drive.querySelector('.drive-photo-head-v65 strong');if(h)h.textContent='Recuperação de fotos antigas do Google Drive';}
+    const status=document.createElement('div');status.id='firebase-photo-cloud-status-v98';status.className='firebase-cloud-status-v64 neutral';status.style.marginTop='10px';status.textContent=fotosCloudStatusV98.mensagem;
+    const botao=document.createElement('button');botao.type='button';botao.className='btn btn-outline';botao.style.cssText='width:100%;margin-top:8px;min-height:42px';botao.textContent='Sincronizar fotos agora';botao.onclick=()=>sincronizarFotosFirestoreV98({interativo:true});
+    painel.append(status,botao);
+}
+
+const inicializarSyncAntesFotosCloudV98=inicializarSincronizacaoFirebaseV64;
+inicializarSincronizacaoFirebaseV64=async function(...args){
+    const r=await inicializarSyncAntesFotosCloudV98(...args);
+    if(currentUser?.uid)sincronizarFotosFirestoreV98({interativo:false}).catch(e=>console.warn('Sincronização inicial de fotos:',e));
+    return r;
+};
+const prepararFotoAntesCloudV98=prepararFotoRegistro;
+prepararFotoRegistro=async function(...args){
+    const resultado=await prepararFotoAntesCloudV98(...args);
+    const uid=resultado?.uid,id=resultado?.dadosFoto?.fotoDocId;
+    if(uid&&id){const local=await obterFotoDoCacheLocalBaseV98(uid,id);if(local?.blob){resultado.dadosFoto.fotoTamanhoArmazenado=local.blob.size;resultado.dadosFoto.fotoContentType=local.contentType||local.blob.type||'image/webp';resultado.dadosFoto.fotoArmazenamento='firestore-cache';resultado.dadosFoto.fotoStatus='pendente';}}
+    return resultado;
+};
+const salvarDadosLocalmenteAntesFotosCloudV98=salvarDadosLocalmente;
+salvarDadosLocalmente=function(...args){
+    const r=salvarDadosLocalmenteAntesFotosCloudV98(...args);
+    if(currentUser?.uid&&!syncFirebaseAplicandoNuvemV64)agendarEnvioFotosCloudV98();
+    return r;
+};
+const renderContaAntesFotosCloudV98=renderConta;
+renderConta=function(...args){const r=renderContaAntesFotosCloudV98(...args);instalarPainelFotosFirestoreV98();return r;};
+window.addEventListener('online',()=>{if(currentUser?.uid){agendarEnvioFotosCloudV98();sincronizarFotosFirestoreV98({interativo:false}).catch(console.warn);}});
+window.addEventListener('load',()=>setTimeout(()=>{instalarPainelFotosFirestoreV98();if(currentUser?.uid)sincronizarFotosFirestoreV98({interativo:false}).catch(console.warn);},1800));
 
 </script>
 

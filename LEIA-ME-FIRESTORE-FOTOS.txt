@@ -1,0 +1,51 @@
+PROJETO LEVE — FOTOS NO FIRESTORE (V98)
+======================================
+
+O QUE FOI ALTERADO
+------------------
+- Os dados gerais continuam usando a sincronização Firestore V64 já existente.
+- As fotos passam a ser compactadas no aparelho e armazenadas em users/{uid}/photos/{fotoId}.
+- O conteúdo binário é convertido em Base64 e dividido em documentos na subcoleção chunks.
+- Cada bloco tem até 500.000 caracteres, abaixo do limite de 1 MiB por documento do Firestore.
+- IndexedDB permanece como cache local/offline. Quando a conexão volta, o app tenta sincronizar.
+- Ao entrar em outro aparelho, o app verifica as referências e baixa as fotos ausentes.
+- A compactação usa WebP, dimensão máxima de 1600 px e qualidade adaptativa. GIF e SVG não são convertidos.
+- O Firebase Storage continua desativado e suas regras continuam negando acesso.
+
+ANTES DE PUBLICAR
+-----------------
+1. Faça uma cópia de segurança dos arquivos atualmente publicados e dos dados existentes.
+2. Publique o index.html atualizado e o service-worker.js atualizado no mesmo diretório do app.
+3. Publique manifest.json atualizado.
+4. Mantenha as regras firestore.rules existentes. Elas permitem que cada usuário autenticado acesse somente users/{seu UID}/... e cobrem também a subcoleção photos/chunks.
+5. Não é necessário ativar Firebase Storage nem mudar para o plano Blaze.
+6. Abra o app conectado, faça login e entre na área Conta. O status de fotos mostrará o processo; também existe o botão “Sincronizar fotos agora”.
+7. Para migrar fotos antigas, abra primeiro no aparelho que ainda possui os arquivos locais e use “Sincronizar fotos agora”. Se algumas fotos existirem somente no Google Drive, conecte o Drive pelo painel de recuperação legado, baixe-as para o aparelho e depois sincronize com o Firestore.
+8. Depois, entre com a mesma conta em outro aparelho e confira se as fotos aparecem.
+
+LIMITES E CUSTOS
+----------------
+O projeto usa a cota gratuita do Cloud Firestore, não o Firebase Storage. Na edição Standard, a cota sem custo inclui 1 GiB armazenado, 20.000 gravações/dia, 50.000 leituras/dia e 10 GiB/mês de transferência de saída. Os limites podem ser alterados pelo Google; confira o painel de uso do seu projeto.
+
+Fotos em Firestore consomem espaço e operações de leitura/gravação. A técnica não torna o armazenamento ilimitado. Recomenda-se acompanhar Firebase Console > Firestore > Usage. Se exceder a cota, as operações podem falhar até a quota ser renovada ou o plano ser alterado.
+
+SEGURANÇA
+---------
+As fotos ficam em documentos sob users/{uid}; as regras atuais restringem leitura e gravação ao UID autenticado correspondente. Não publique regras abertas como allow read, write: if true.
+
+OBSERVAÇÕES IMPORTANTES
+-----------------------
+- A sincronização de fotos é separada do snapshot principal de appData para não estourar o limite de tamanho de um documento.
+- O cache local continua existindo intencionalmente para funcionamento offline.
+- A migração automática só consegue enviar fotos que ainda existam no IndexedDB deste aparelho ou que sejam recuperadas do Google Drive legado.
+- Os arquivos de ícones referenciados no manifest.json não vieram entre os anexos recebidos. Preserve a pasta /icons já existente na hospedagem ao publicar estes arquivos.
+- O código foi validado sintaticamente (JavaScript do módulo) e os arquivos JSON foram validados. A confirmação final depende de publicar no Firebase e executar o teste real com duas sessões/aparelhos.
+
+
+AJUSTE VISUAL V99
+-----------------
+- Removidos da tela os painéis “Cópia interna automática” e “Backup automático em pasta”.
+- O aplicativo não reativa nem grava automaticamente na pasta externa anteriormente selecionada.
+- Uma cópia interna silenciosa permanece como proteção de emergência local.
+- Os recursos manuais “Backup completo (ZIP)”, “Restaurar”, PDF e CSV foram mantidos.
+- A área de sincronização das fotos no Firestore permanece disponível.

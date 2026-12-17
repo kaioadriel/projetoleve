@@ -1,5 +1,5 @@
-const CACHE_VERSION = 'projeto-leve-v99-previsoes-3calc';
-const RUNTIME_CACHE = 'projeto-leve-runtime-v99-previsoes-3calc';
+const CACHE_VERSION = 'projeto-leve-v98-fotos-firestore';
+const RUNTIME_CACHE = 'projeto-leve-runtime-v99-firestore-photos-clean';
 const APP_SHELL = [
   './',
   './index.html',

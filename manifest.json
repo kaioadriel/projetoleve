@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Projeto Leve",
   "short_name": "Projeto Leve",
-  "description": "Acompanhe pesagens, previsões por meta e ritmo, ciclos, medidas, alimentação e remédios. Dados locais e sincronização Firebase, com fotos opcionais no Google Drive.",
+  "description": "Acompanhe pesagens, previsões por meta e ritmo, ciclos, medidas, alimentação e remédios. Dados sincronizados com Firebase Firestore, incluindo fotos compactadas e cache offline.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",
